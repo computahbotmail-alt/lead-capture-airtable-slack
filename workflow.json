@@ -1,0 +1,129 @@
+{
+  "name": "Lead Capture → Airtable + Slack + Welcome Email",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-capture",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-in",
+      "name": "Form Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [240, 300],
+      "webhookId": "lead-capture-demo"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate + normalize the incoming form payload\nconst b = $input.first().json.body || $input.first().json;\nconst email = (b.email || '').trim().toLowerCase();\nconst emailOk = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email);\nif (!emailOk) throw new Error('Invalid email — dropping');\n\nconst honeypotFilled = !!(b.website || b.url || b.phone_confirm);\nif (honeypotFilled) throw new Error('Honeypot tripped — likely bot');\n\nreturn [{\n  json: {\n    email,\n    name:    (b.name || '').trim().replace(/\\s+/g, ' ').replace(/\\b\\w/g, c => c.toUpperCase()),\n    company: (b.company || '').trim(),\n    source:  (b.source  || b.referrer || '').toString(),\n    utm_source:   b.utm_source   || '',\n    utm_campaign: b.utm_campaign || '',\n    utm_medium:   b.utm_medium   || '',\n    created_at:   new Date().toISOString(),\n  }\n}];"
+      },
+      "id": "validate-normalize",
+      "name": "Validate + Normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "resource": "record",
+        "operation": "create",
+        "base": { "__rl": true, "value": "YOUR_BASE_ID", "mode": "list", "cachedResultName": "Leads" },
+        "table": { "__rl": true, "value": "YOUR_TABLE_ID", "mode": "list", "cachedResultName": "Leads" },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "airtable-create",
+      "name": "Airtable: Create Row",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [680, 300],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "REPLACE_ME",
+          "name": "Airtable PAT"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"text\": \"🎯 New lead: *{{$json.name || $json.email}}* ({{$json.company || 'no company'}}) — {{$json.email}}\\n_source: {{$json.source || 'direct'}} · utm: {{$json.utm_campaign || '—'}}_\"\n}"
+      },
+      "id": "slack-notify",
+      "name": "Slack: #new-leads",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 220]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{$json.email}}",
+        "subject": "=Hey {{$json.name || 'there'}} — thanks for reaching out",
+        "emailType": "html",
+        "message": "=<p>Hi {{$json.name || 'there'}},</p>\n<p>Thanks for getting in touch — message received. One of us will reply within a few hours (weekdays) or by Monday (weekends).</p>\n<p>In the meantime, feel free to send any extra context or questions to this email thread.</p>\n<p>— Big Loud Shop</p>"
+      },
+      "id": "welcome-email",
+      "name": "Send Welcome Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [900, 380],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_ME",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"ok\": true, \"id\": \"{{$('Airtable: Create Row').first().json.id}}\" }",
+        "options": {}
+      },
+      "id": "respond-ok",
+      "name": "Respond 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1120, 300]
+    }
+  ],
+  "connections": {
+    "Form Webhook": {
+      "main": [[{ "node": "Validate + Normalize", "type": "main", "index": 0 }]]
+    },
+    "Validate + Normalize": {
+      "main": [[{ "node": "Airtable: Create Row", "type": "main", "index": 0 }]]
+    },
+    "Airtable: Create Row": {
+      "main": [[
+        { "node": "Slack: #new-leads", "type": "main", "index": 0 },
+        { "node": "Send Welcome Email", "type": "main", "index": 0 }
+      ]]
+    },
+    "Slack: #new-leads": {
+      "main": [[{ "node": "Respond 200 OK", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": ""
+  },
+  "tags": [
+    { "name": "crm" },
+    { "name": "lead-gen" },
+    { "name": "demo" }
+  ]
+}
